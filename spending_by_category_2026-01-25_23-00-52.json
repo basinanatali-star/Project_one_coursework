@@ -1,0 +1,10 @@
+[
+  {
+    "category": "Еда",
+    "date_from": "2025-10-01",
+    "date_to": "2026-01-25",
+    "total_spent": 0.0,
+    "transactions_count": 0,
+    "error": "Missing columns: {'Категория', 'Сумма платежа', 'Дата операции'}"
+  }
+]

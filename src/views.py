@@ -10,7 +10,7 @@ from src.utils import (
 )
 
 
-def main(input_datetime_str: str) -> Optional[str]:
+def main_page(input_datetime_str: str) -> Optional[str]:
     """Главная функция, принимающая строку с датой и временем и возвращающая JSON-ответ со всеми требуемыми данными"""
 
     # Читаем данные из файла
