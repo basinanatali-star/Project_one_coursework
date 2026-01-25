@@ -43,9 +43,3 @@ line_length = 119
 disallow_untyped_defs = true
 warn_return_any = true
 exclude = 'venv'
-
-[mypy]
-allow_untyped_defs = True
-[[tool.mypy.overrides]]
-module = "your_module.*"
-allow_untyped_defs = true

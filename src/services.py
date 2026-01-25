@@ -41,7 +41,7 @@ def analyze_cashback_categories(cards_data: List[Dict], year: int, month: int) -
             if transaction_date.year == year and transaction_date.month == month:
                 category = transaction.get("Категория")
                 cashback_value = (
-                    transaction.get("Кэшбэк") or transaction.get("Кэшбек") or transaction.get("Cashback") or 0
+                    transaction.get("Кэшбэк") or transaction.get("Кэшбэк") or transaction.get("Cashback") or 0
                 )
 
                 if category and cashback_value:

@@ -1,5 +1,6 @@
 import json
 import logging
+from functools import wraps
 from datetime import datetime
 from typing import Optional, Callable, Any, Union
 import pandas as pd
@@ -37,7 +38,7 @@ def save_to_json_file(result: Any, filename: str) -> None:  # result - any(лю�
         logger.exception("Не удалось сохранить отчет в %s. Ошибка: %s", filename, e)
 
 
-def save_report(arg: Union[None, str, Callable] = None):
+def save_report(arg: Union[None, str, Callable] = None) -> Any:
     """Декоратор для функций-отчетов, сохраняющий результат в JSON файл.
 
     Поддерживает два режима использования:
@@ -48,7 +49,8 @@ def save_report(arg: Union[None, str, Callable] = None):
     if callable(arg):
         func = arg
 
-        def wrapper(*args, **kwargs) -> Any:
+        @wraps(func)  # <-- сохраняем метаданные оригинальной функции
+        def wrapper_without_parameters(*args: Any, **kwargs: Any) -> Any:
             """Обертка для функции отчета (режим без параметров).
             Вызывает оригинальную функцию, сохраняет результат в файл
             с автоматически сгенерированным именем и возвращает результат.
@@ -61,11 +63,13 @@ def save_report(arg: Union[None, str, Callable] = None):
             # возвращаем результат (важно, чтобы функция в программе работала дальше)
             return result
 
-        return wrapper
+        return wrapper_without_parameters
 
     # второй вариант - @save_report("имя.json") или @save_report()
-    def decorator(func) -> Callable:
-        def wrapper(*args, **kwargs) -> Any:
+    def decorator(func: Callable) -> Callable:
+
+        @wraps(func)
+        def wrapper_with_parameters(*args: Any, **kwargs: Any) -> Any:
             """Обертка для функции отчета (режим с параметрами).
             Вызывает оригинальную функцию, сохраняет результат в указанный
             файл или в файл с автоматически сгенерированным именем.
@@ -75,7 +79,7 @@ def save_report(arg: Union[None, str, Callable] = None):
             save_to_json_file(result, filename)
             return result
 
-        return wrapper
+        return wrapper_with_parameters
 
     return decorator
 
@@ -90,30 +94,24 @@ def spending_by_category(transactions: pd.DataFrame, category: str, date: Option
 
     # Сначала, если датафрейм пустой — сразу отдаем нули
     if transactions is None or transactions.empty:
-        logger.warning("транзакции пусты")
+        logger.warning("транзакции пусты или None")
         return pd.DataFrame(
             [{"category": category, "date_from": None, "date_to": None, "total_spent": 0.0, "transactions_count": 0}]
         )
 
     # 1) определяем "дату отсчета"
-    ref_date: Optional[pd.Timestamp] = None
     if date is None:
         ref_date = pd.Timestamp.today().normalize()  # сегодня (без времени)
     else:
         parsed_date = pd.to_datetime(date, errors="coerce")
-
         if pd.isna(parsed_date):
             logger.warning("Неверный формат даты: %s. Используется сегодняшняя дата.", date)
             ref_date = pd.Timestamp.today().normalize()
         else:
             ref_date = parsed_date.normalize()
 
-    if ref_date is None:
-        ref_date = pd.Timestamp.today().normalize()
-
     # 2) границы периода: последние 3 месяца от ref_date
-    date_to = ref_date
-    date_from = ref_date - pd.DateOffset(months=3, day=1)
+    date_from = (ref_date - pd.DateOffset(months=3)).replace(day=1)
 
     # 3) проверим что нужные колонки существуют
     needed_cols = {"Дата операции", "Категория", "Сумма платежа"}
@@ -124,7 +122,7 @@ def spending_by_category(transactions: pd.DataFrame, category: str, date: Option
                 {
                     "category": category,
                     "date_from": str(date_from.date()),
-                    "date_to": str(date_to.date()),
+                    "date_to": str(ref_date.date()),
                     "total_spent": 0.0,
                     "transactions_count": 0,
                     "error": f"Missing columns: {needed_cols - set(transactions.columns)}",
@@ -141,13 +139,28 @@ def spending_by_category(transactions: pd.DataFrame, category: str, date: Option
 
     # 6) фильтруем: категория + нужный период
     filtered = df[
-        (df["Категория"] == category) & (df["Дата операции"] >= date_from) & (df["Дата операции"] <= date_to)
+        (df["Категория"] == category) & (df["Дата операции"] >= date_from) & (df["Дата операции"] <= ref_date)
     ].copy()
 
-    # 7) приводим amount к числу (если вдруг строки)
-    amounts = pd.to_numeric(filtered["Сумма платежа"], errors="coerce").fillna(0)
+    if filtered.empty:
+        logger.info(f"Нет транзакций по категории {category} за период с {date_from.date()} по {ref_date.date()}")
+        return pd.DataFrame(
+            [
+                {
+                    "category": category,
+                    "date_from": str(date_from.date()),
+                    "date_to": str(ref_date.date()),
+                    "total_spent": 0.0,
+                    "transactions_count": 0,
+                }
+            ]
+        )
 
-    total_spent = abs(amounts[amounts < 0].sum())
+    # 7) приводим amount к числу (если вдруг строки)
+    filtered["Сумма платежа"] = pd.to_numeric(filtered["Сумма платежа"], errors="coerce")
+    filtered["Сумма платежа"] = filtered["Сумма платежа"].fillna(0)
+
+    total_spent = filtered["Сумма платежа"].abs().sum()
 
     # 8) в итоге возвращаем итоговый отчет одной строкой
     result = pd.DataFrame(
@@ -155,7 +168,7 @@ def spending_by_category(transactions: pd.DataFrame, category: str, date: Option
             {
                 "category": category,
                 "date_from": str(date_from.date()),
-                "date_to": str(date_to.date()),
+                "date_to": str(ref_date.date()),
                 "total_spent": round(total_spent, 2),
                 "transactions_count": int(len(filtered)),
             }

@@ -3,6 +3,7 @@ import json
 import requests
 import logging
 import time
+import numpy as np
 import pandas as pd
 from datetime import datetime
 from typing import List, Dict, Any, cast
@@ -45,7 +46,7 @@ def get_transactions_xlsx(file_path: str) -> List[Dict[str, Any]]:
     try:
         # Читаем данные из Excel файла
         df = pd.read_excel(file_path)
-        df = df.fillna(None)
+        df = df.replace({np.nan: None})
         cards_data: List[Dict[str, Any]] = cast(List[Dict[str, Any]], df.to_dict(orient="records"))
         return cards_data
 
